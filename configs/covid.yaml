@@ -1,0 +1,79 @@
+# COVID-19 CT Lung and Infection Segmentation Dataset (Zenodo 3757476, v1.0, CC BY 4.0)
+# Built from the original NIfTI files with a PATIENT-LEVEL split.
+# ${STF_DATA} defaults to ~/stf_data (set the env var to move it).
+name: COVID
+
+paths:
+  processed_dir: ${STF_DATA}/processed/COVID
+  runs_dir: ${STF_DATA}/runs_v2/COVID
+  results_dir: ${STF_DATA}/results_v2/COVID
+
+data:
+  source: nifti
+  images_dir: ${STF_DATA}/raw/COVID/COVID-19-CT-Seg_20cases
+  labels_dir: ${STF_DATA}/raw/COVID/Infection_Mask            # U-Net target: infection
+  lung_mask_dir: ${STF_DATA}/raw/COVID/Lung_and_Infection_Mask  # only used to select lung slices
+  hr_size: 256              # full field of view resized in-plane to 256x256 (HR)
+  scale: 4                  # LR = 64x64; 2-D in-plane SR of axial slices
+  window: [-1250, 250]      # HU lung window -> [0,1]. The 10 Radiopaedia cases were already windowed to [-1250, 250]
+                            # and stored as 0..255 by the dataset authors, so /255 is exactly the same mapping
+  slice_filter: {mode: lung_mask, min_fraction: 0.02}
+  flip_vertical_for: [radiopaedia]   # their NIfTI headers do not match the pixel data (posterior ends up on top)
+  slice_stride: 1
+  split:                    # whole patients, stratified by source (coronacases / radiopaedia)
+    seed: 42
+    n_reference: 2          # reference bank for retrieval (never used for train/val/test)
+    n_test: 4
+    n_val: 2                # the remaining 10 patients (12 files) are used for training
+    stratify_by_source: true
+
+train:
+  batch_size: 16
+  num_workers: 0
+  # Same protocol for every model (v2): train until convergence, not until an epoch cap
+  patience: 15              # early stopping on the validation loss
+  loss: l1
+  scheduler: {type: plateau, factor: 0.5, patience: 5, min_lr: 1.0e-6}   # halve lr when val loss stalls
+  augment: hflip            # random left-right flip (vertical flips / rotations are not anatomical)
+  reference_pool: bank+train   # retrieval pool = reference patients + training patients (never val/test;
+                               # a slice never retrieves its own patient). "bank" = reference patients only
+  amp: false                # --amp on A100/H100 (bf16). Ignored on GPUs without bf16 (T4)
+  compile: false            # torch.compile of the Swin blocks (Linux; needs a C compiler on Windows)
+  grad_checkpoint: auto     # Swin models: recompute activations in backward; auto = on GPUs < 60 GB (off on H100 / A100-80GB / G4)
+  attention: fused
+  seed: 42
+  log_every: 1
+
+models:
+  SRCNN:             {epochs: 300, lr: 1.0e-3, group: fast}
+  EDSR:              {epochs: 300, lr: 1.0e-4, group: fast, params: {num_filters: 64, num_of_residual_blocks: 32}}
+  SRResNet:          {epochs: 300, lr: 1.0e-4, group: fast}
+  RCAN:              {epochs: 300, lr: 1.0e-4, group: heavy}
+  STFusionNet:       {epochs: 300, lr: 1.0e-3, group: heavy}     # CTextureFusion
+  SwinIR:            {epochs: 300, lr: 2.0e-4, group: heavy}
+  SwinTextureNetRef: {epochs: 300, lr: 2.0e-4, group: heavy}     # SwinTextureNet v1 (LR reference as 2nd channel)
+  SwinIR_boost:      {epochs: 300, lr: 2.0e-4, group: heavy}     # v1 backbone without the reference
+  SwinTextureNetTT:  {epochs: 300, lr: 2.0e-4, group: heavy, params: {top_k: 3}}   # SwinTextureNet v2: SwinIR + HR texture transfer (ablation = SwinIR)
+  SRCNNSE:           {epochs: 300, lr: 1.0e-3, group: fast, enabled: false}
+  # Swin-CTextureFusion: CTextureFusion topology with Swin stages (paper Figure 1) + its ablations
+  SwinCTextureFusion:         {epochs: 300, lr: 2.0e-4, group: heavy}
+  SwinCTextureFusion_noref:   {epochs: 300, lr: 2.0e-4, group: heavy}     # same network without the reference branch
+  SwinCTextureFusion_randref: {epochs: 300, lr: 2.0e-4, group: heavy}     # random reference (another patient) instead of the most similar
+  SwinCTextureFusion_noedge:  {epochs: 300, lr: 2.0e-4, group: heavy, enabled: false}   # without edge/contrast maps (optional)
+
+unet:
+  epochs: 40
+  lr: 1.0e-4
+  batch_size: 8
+  patience: 10
+
+eval:
+  highlight: SwinTextureNetTT
+  labels: {SwinTextureNetTT: SwinTextureNet, SwinTextureNetRef: SwinTextureNet v1, SwinIR_boost: SwinTextureNet v1 w/o ref}
+  metric_range: fixed       # images are in [0,1] -> PSNR/SSIM with R = 1
+  fixed_range: 1.0
+  include_bicubic: true
+  batch_size: 16
+  save_predictions: true
+  patch_size: 64
+  patch_coords: [[64, 128], [0, 192], [128, 192]]

@@ -1,0 +1,67 @@
+# Synthetic phantom data for testing the pipeline (scripts/make_synthetic_data.py)
+# Hyper-parameters reproduce notebook/Paper_Modelo_Final.ipynb.
+name: synthetic
+
+paths:
+  raw_dir: data/raw/synthetic
+  processed_dir: data/processed/synthetic  # cache written by scripts/prepare_data.py
+  runs_dir: runs/synthetic                 # checkpoints + training histories
+  results_dir: results/synthetic           # evaluation outputs + figures
+
+data:
+  layout: slices            # (N, 256, 256)
+  hr_size: 256
+  scale: 4                  # 256 -> 64
+  normalization: legacy255  # legacy255 (x/255, as notebook) | window | minmax | none
+  window: [-1000, 400]      # used when normalization: window (HU)
+  binarize_labels: true     # mask = round(label) > 0
+  reference:
+    n_slices: 40
+  split:
+    by: slice               # notebook protocol (random slices). Volume ids are unknown for this layout.
+    seed: 42
+    test_size: 0.2          # 20% held out ...
+    val_fraction_of_test: 0.5   # ... half of it val, half test  => 80 / 10 / 10
+
+train:
+  batch_size: 16
+  num_workers: 0            # Windows: 0 is safest; data is in RAM anyway
+  patience: 8               # early stopping on val loss
+  loss: mse
+  amp: false                # bf16 autocast (little gain here: Swin is memory-bound on this GPU)
+  grad_checkpoint: true     # Swin models: recompute activations in backward (identical maths). Needed on 8 GB GPUs.
+  attention: fused          # fused = torch SDPA kernel (same result, ~1.4x faster) | literal = original code
+  seed: 42
+  log_every: 1
+
+models:                     # epochs / lr exactly as in the notebook
+  SwinIR:       {epochs: 100, lr: 1.0e-4}
+  SwinIR_boost: {epochs: 100, lr: 1.0e-4}     # = SwinTextureNet in the paper
+  SRCNN:        {epochs: 70,  lr: 1.0e-3}
+  EDSR:         {epochs: 70,  lr: 1.0e-2, params: {num_filters: 64, num_of_residual_blocks: 32}}
+  SRResNet:     {epochs: 70,  lr: 1.0e-2}
+  SRCNNSE:      {epochs: 70,  lr: 1.0e-3}
+  RCAN:         {epochs: 100, lr: 1.0e-4}
+  STFusionNet:  {epochs: 100, lr: 1.0e-3}     # = CTextureFusion in the paper
+  SwinTextureNetRef: {epochs: 100, lr: 1.0e-4, enabled: false}   # paper-described reference channel (ablation)
+  # Swin-CTextureFusion: CTextureFusion topology with Swin stages (paper Figure 1) + its ablations
+  SwinCTextureFusion:         {epochs: 100, lr: 1.0e-4}
+  SwinCTextureFusion_noref:   {epochs: 100, lr: 1.0e-4}     # same network without the reference branch
+  SwinCTextureFusion_randref: {epochs: 100, lr: 1.0e-4}     # random reference (another patient) instead of the most similar
+  SwinCTextureFusion_noedge:  {epochs: 100, lr: 1.0e-4, enabled: false}   # without edge/contrast maps (optional)
+
+unet:
+  epochs: 40
+  lr: 1.0e-4
+  batch_size: 8
+  patience: 10
+
+eval:
+  highlight: SwinIR_boost   # model whose "best case" is searched and that is compared against the rest
+  metric_range: hr          # hr = HR-slice dynamic range (notebook) | fixed (R = fixed_range, paper text)
+  fixed_range: 1.0
+  include_bicubic: true
+  batch_size: 16
+  save_predictions: true    # needed by make_figures.py
+  patch_size: 64
+  patch_coords: [[64, 128], [0, 192], [128, 192]]

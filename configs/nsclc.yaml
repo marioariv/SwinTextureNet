@@ -1,0 +1,75 @@
+# NSCLC: Medical Segmentation Decathlon Task06_Lung (CC BY-SA 4.0; derived from TCIA NSCLC Radiogenomics, CC BY 3.0)
+# The 63 labelled MSD training cases, PATIENT-LEVEL split (the 32 MSD test cases have no public labels).
+name: NSCLC
+
+paths:
+  processed_dir: ${STF_DATA}/processed/NSCLC
+  runs_dir: ${STF_DATA}/runs_v2/NSCLC
+  results_dir: ${STF_DATA}/results_v2/NSCLC
+
+data:
+  source: nifti
+  images_dir: ${STF_DATA}/raw/Task06_Lung/imagesTr
+  labels_dir: ${STF_DATA}/raw/Task06_Lung/labelsTr          # tumour masks
+  hr_size: 256
+  scale: 4
+  window: [-1000, 400]
+  slice_filter: {mode: hu, min_fraction: 0.03}               # slices with aerated lung (-950..-500 HU)
+  slice_stride: 2           # thin-section scans: every 2nd axial slice (neighbours are near-duplicates)
+  split:
+    seed: 42
+    n_reference: 2
+    n_test: 12
+    n_val: 6                # remaining 43 patients for training
+    stratify_by_source: false
+
+train:
+  batch_size: 16
+  num_workers: 0
+  # Same protocol for every model (v2): train until convergence, not until an epoch cap
+  patience: 15              # early stopping on the validation loss
+  loss: l1
+  scheduler: {type: plateau, factor: 0.5, patience: 5, min_lr: 1.0e-6}   # halve lr when val loss stalls
+  augment: hflip            # random left-right flip (vertical flips / rotations are not anatomical)
+  reference_pool: bank+train   # retrieval pool = reference patients + training patients (never val/test;
+                               # a slice never retrieves its own patient). "bank" = reference patients only
+  amp: false
+  compile: false
+  grad_checkpoint: auto
+  attention: fused
+  seed: 42
+  log_every: 1
+
+models:
+  SRCNN:             {epochs: 200, lr: 1.0e-3, group: fast}
+  EDSR:              {epochs: 200, lr: 1.0e-4, group: fast, params: {num_filters: 64, num_of_residual_blocks: 32}}
+  SRResNet:          {epochs: 200, lr: 1.0e-4, group: fast}
+  RCAN:              {epochs: 200, lr: 1.0e-4, group: heavy}
+  STFusionNet:       {epochs: 200, lr: 1.0e-3, group: heavy}     # CTextureFusion
+  SwinIR:            {epochs: 200, lr: 2.0e-4, group: heavy}
+  SwinTextureNetRef: {epochs: 200, lr: 2.0e-4, group: heavy}     # SwinTextureNet v1 (LR reference as 2nd channel)
+  SwinIR_boost:      {epochs: 200, lr: 2.0e-4, group: heavy}     # v1 backbone without the reference
+  SwinTextureNetTT:  {epochs: 200, lr: 2.0e-4, group: heavy, params: {top_k: 3}}   # SwinTextureNet v2: SwinIR + HR texture transfer (ablation = SwinIR)
+  SRCNNSE:           {epochs: 200, lr: 1.0e-3, group: fast, enabled: false}
+  # Swin-CTextureFusion: CTextureFusion topology with Swin stages (paper Figure 1) + its ablations
+  SwinCTextureFusion:         {epochs: 200, lr: 2.0e-4, group: heavy}
+  SwinCTextureFusion_noref:   {epochs: 200, lr: 2.0e-4, group: heavy}     # same network without the reference branch
+  SwinCTextureFusion_randref: {epochs: 200, lr: 2.0e-4, group: heavy}     # random reference (another patient) instead of the most similar
+  SwinCTextureFusion_noedge:  {epochs: 200, lr: 2.0e-4, group: heavy, enabled: false}   # without edge/contrast maps (optional)
+
+unet:
+  epochs: 40
+  lr: 1.0e-4
+  batch_size: 8
+  patience: 10
+
+eval:
+  highlight: SwinTextureNetTT
+  labels: {SwinTextureNetTT: SwinTextureNet, SwinTextureNetRef: SwinTextureNet v1, SwinIR_boost: SwinTextureNet v1 w/o ref}
+  metric_range: fixed
+  fixed_range: 1.0
+  include_bicubic: true
+  batch_size: 16
+  save_predictions: true
+  patch_size: 64
+  patch_coords: [[64, 128], [0, 192], [128, 192]]

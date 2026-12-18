@@ -1,0 +1,40 @@
+{
+ "cohort": "COVID",
+ "split": "patient-level, seed 42",
+ "groups": {
+  "train": [
+   "coronacases_001",
+   "coronacases_003",
+   "coronacases_004",
+   "coronacases_006",
+   "coronacases_007",
+   "coronacases_008",
+   "radiopaedia_27_86410_0",
+   "radiopaedia_36_86526_0",
+   "radiopaedia_40_86625_0",
+   "radiopaedia_7_85703_0"
+  ],
+  "val": [
+   "coronacases_005",
+   "radiopaedia_4_85506_1"
+  ],
+  "test": [
+   "coronacases_002",
+   "coronacases_010",
+   "radiopaedia_10_85902_1",
+   "radiopaedia_10_85902_3",
+   "radiopaedia_29_86490_1",
+   "radiopaedia_29_86491_1"
+  ],
+  "reference": [
+   "coronacases_009",
+   "radiopaedia_14_85914_0"
+  ]
+ },
+ "n_slices": {
+  "train": 1320,
+  "val": 276,
+  "test": 740
+ },
+ "split_fingerprint": "9f2740d572c6"
+}
