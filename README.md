@@ -86,6 +86,7 @@ python scripts/region_metrics.py   --config configs/covid_pretrained.yaml --eval
 python scripts/degradation_eval.py --config configs/covid_pretrained.yaml
 python scripts/ref_probe.py        --config configs/covid_pretrained.yaml --checkpoint $STF_DATA/runs_v2_pt/COVID/SwinCTextureFusion/best.pt
 python scripts/evaluate.py         --config configs/nsclc.yaml --checkpoints $STF_DATA/runs_v2_pt/COVID --foreign-refs --tag eval_covidpt_on_nsclc
+python scripts/lpips_eval.py       --config configs/covid_pretrained.yaml --tag eval_sctf   # LPIPS of the saved predictions
 python scripts/make_figures.py     --config configs/covid_pretrained.yaml --tag eval_sctf
 ```
 
